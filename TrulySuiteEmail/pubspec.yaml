@@ -1,0 +1,62 @@
+name: truly_suite_email
+description: "Truly Suite Email: your mail accounts (IMAP, POP3 and SMTP) in one inbox, read and written on the device."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Everything Email is (the user asked, 2026-12-23: "turn it into a truly
+  # suite email app now"): the accounts, the inbox, reading and writing
+  # mail. Written for the Hub and All In One (2026-10-21); the app only
+  # fills its hooks (TrulyEmail).
+  truly_email:
+    path: ../packages/truly_email
+  truly_ui:
+    path: ../packages/truly_ui
+  # The optional Truly Suite account: sign in or up, and the email settings
+  # kept in it (2026-12-23).
+  truly_account:
+    path: ../packages/truly_account
+  truly_email_account:
+    path: ../packages/truly_email_account
+  # Continue with Facebook (2026-12-23): the manifest and Info.plist carry
+  # the Facebook app id the SDK needs.
+  truly_facebook_login:
+    path: ../packages/truly_facebook_login
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  # The launcher icons (branding/truly-suite-icons/make_icons.js draws them).
+  flutter_launcher_icons: ^0.14.4
+
+# The Truly Suite icon: drawn by branding/truly-suite-icons/make_icons.js
+# (`node branding\truly-suite-icons\make_icons.js Email`) into assets/icon;
+# then run `dart run flutter_launcher_icons`. No web build (raw sockets).
+flutter_launcher_icons:
+  image_path: "assets/icon/app_icon.png"
+  android: true
+  # Apple refuses an icon with transparency.
+  ios: true
+  remove_alpha_ios: true
+  adaptive_icon_background: "assets/icon/app_icon_background.png"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
+  adaptive_icon_foreground_inset: 0
+  min_sdk_android: 24
+  windows:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+    icon_size: 256
+  macos:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+
+flutter:
+  uses-material-design: true

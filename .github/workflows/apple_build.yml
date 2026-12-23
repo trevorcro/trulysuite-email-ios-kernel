@@ -1,0 +1,746 @@
+# A Truly app for the Mac and the iPhone, on GitHub's macOS runners (only
+# when started: paid minutes). One workflow for every app (2026-12-14, the
+# user asked to build the Camera for iOS; until then it was Files' own,
+# TrulySuiteFiles/apple/files_apple.yml). Copied into each app's build repo
+# as .github/workflows/apple_build.yml by C:\dev\flutter\apple_build.ps1,
+# which pushes the app and the packages it uses there, runs this with the
+# app's folder and name, waits and downloads what it made.
+#
+# Signing as the iOS build's (ios_build_repo's ios.yml): automatic, through
+# an App Store Connect API key (Admin), Xcode making the certificates and
+# profiles itself. Secrets: IOS_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID,
+# ASC_KEY_P8_BASE64 (set by the script from the user's own machine).
+# Where to find them: each app's build repo is a private repo
+# trulysuite-<app>-apple on the user's GitHub account; runs at
+# https://github.com/<owner>/trulysuite-<app>-apple/actions, secrets at
+# .../settings/secrets/actions. Sources on the PC:
+# %USERPROFILE%\.trustedmutuals\ios-signing.json. At Apple: the API key at
+# https://appstoreconnect.apple.com/access/integrations/api , App IDs at
+# https://developer.apple.com/account/resources/identifiers/list ,
+# certificates (Developer ID, Apple Development, Mac Installer) at
+# .../resources/certificates/list, uploads at https://appstoreconnect.apple.com/apps
+# > the app > TestFlight. Notarization history shows in neither console:
+# `xcrun notarytool history` on a Mac with the same API key.
+#
+# Makes, as asked:
+#   - mac_direct: the Mac download for trulysuite.com: not sandboxed
+#     (Direct.entitlements), Developer ID signed, notarized and stapled, as
+#     TrulySuite-<name>-macOS.dmg (the main download), .zip and, with the
+#     Developer ID Installer certificate, .pkg (2026-12-20).
+#   - mac_store: the Mac App Store build: sandboxed (Release.entitlements),
+#     an installer .pkg, uploaded to App Store Connect only when mac_upload
+#     is on (never by default, 2026-12-21).
+#   - iphone: the iPhone/iPad build (TrulySuite-<name>-iOS.ipa), uploaded
+#     to App Store Connect (and so TestFlight) when upload is on; and an ad
+#     hoc .ipa (registered iPhones) PUBLISHED on trulysuite.com with its
+#     install manifest (TrulySuite-<name>-iOS.ipa and .plist; publish_build.py
+#     and ipa_manifest.py from .github/scripts; /downloads/ serves them; the
+#     user, 2026-12-18: "ALL GITHUB BUILDS BY DEFAULT SHOULD BE PUSHED TO
+#     TRULYSUITE.COM"; secret BUILD_UPLOAD_TOKEN; publish: false leaves it
+#     private). The App Store .ipa cannot be installed from a web page, so
+#     it is never the one published.
+name: Truly Apple build
+
+on:
+  workflow_dispatch:
+    inputs:
+      folder:
+        description: The app's folder (TrulySuiteFiles)
+        type: string
+        required: true
+      name:
+        description: The app's short file name (Files, Camera)
+        type: string
+        required: true
+      tests:
+        description: Folders whose tests run first on the Mac, space-separated (empty for none)
+        type: string
+        default: ''
+      mac_direct:
+        description: Mac download (Developer ID, notarized)
+        type: boolean
+        default: false
+      mac_store:
+        description: Mac App Store build
+        type: boolean
+        default: false
+      iphone:
+        description: iPhone / iPad build
+        type: boolean
+        default: true
+      # An upload is a deploy: only when the user asks.
+      upload:
+        description: Upload the iPhone store build to App Store Connect
+        type: boolean
+        default: false
+      # The Mac App Store .pkg has its own switch (2026-12-21): TestFlight is
+      # the iPhone's default, but a Mac App Store upload is only when the
+      # user asks (apple_build.ps1 -MacUpload).
+      mac_upload:
+        description: Upload the Mac App Store build to App Store Connect
+        type: boolean
+        default: false
+      # Build number = this + the repo's run number. A kernel repo
+      # (apple_build.ps1 -Kernel, 2026-12-18) is a new repo whose run numbers
+      # start again at 1, so it passes 3000, above every build App Store
+      # Connect already has (the private repos' 1000 + run, and Codemagic's
+      # 2001 and 2002, asc_status.py, 2026-12-18).
+      build_base:
+        description: Added to the run number to make the build number
+        type: string
+        default: '1000'
+      # 'off' for the apps in apple_build.ps1's $NoSpm (Camera): Xcode's
+      # Swift package manager refuses zstandard_native's "unsafe build
+      # flags", CocoaPods takes them (Camera kernel run 1, 2026-12-18, as
+      # codemagic.yaml's __SPM__ since 2026-12-16).
+      spm:
+        description: Swift Package Manager on or off
+        type: string
+        default: 'on'
+      # The lowest iOS for the app, its extensions and pods (apple_build.ps1:
+      # 16.0 at least, the Xcode project's own when higher; codemagic.yaml's
+      # IOS_MIN).
+      ios_min:
+        description: Lowest iOS version
+        type: string
+        default: '16.0'
+      # The app's own extensions (ios/extensions/<Name>), space-separated;
+      # each must be in the .ipa (as codemagic.yaml checks).
+      extensions:
+        description: Extensions the ipa must hold
+        type: string
+        default: ''
+      short:
+        description: The app's short name (its uploads on trulysuite.com)
+        type: string
+        default: ''
+      publish:
+        description: Publish the ad hoc .ipa on trulysuite.com (false sends it private)
+        type: string
+        default: 'true'
+
+permissions:
+  # write: the downloads go into a GitHub Release of this repo, which
+  # trulysuite.com pulls from (publish_build.py; the user, 2026-12-22).
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.47.5'
+
+jobs:
+  mac:
+    if: ${{ inputs.mac_direct || inputs.mac_store }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: ${{ inputs.folder }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The same base as the iPhone's (a kernel repo passes 3000).
+      - name: Build number
+        env:
+          BASE: ${{ inputs.build_base }}
+        run: echo "BUILD_NUMBER=$((BASE + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: Newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      # A kernel repo (2026-12-20, the user: "add macOS builds using the same
+      # technique as windows and linux"): the Mac's OWN kernel,
+      # kernel/macos.dill.gz.enc (compiled for darwin on the PC; never the
+      # iPhone's), opened and Flutter patched to use it, TRULY_OBFUSCATE set
+      # (use_kernel.sh). No such kernel: a source build.
+      - name: Prebuilt kernel
+        env:
+          TRULY_KERNEL_KEY: ${{ secrets.TRULY_KERNEL_KEY }}
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/.github/scripts/use_kernel.sh" ]; then
+            bash "$GITHUB_WORKSPACE/.github/scripts/use_kernel.sh" macos.dill.gz.enc
+          else
+            echo "Source build"
+          fi
+
+      - name: Packages
+        env:
+          SPM: ${{ inputs.spm }}
+        run: |
+          if [ "$SPM" = "off" ]; then
+            flutter config --no-enable-swift-package-manager
+          else
+            flutter config --enable-swift-package-manager
+          fi
+          flutter pub get
+
+      # Files' tests for the bugs found making it (the user asked,
+      # 2026-11-12), on a real Mac first. Nothing is built if one fails.
+      - name: Tests
+        if: ${{ inputs.tests != '' }}
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: |
+          for d in $TESTS; do
+            (cd "$GITHUB_WORKSPACE/$d" && flutter pub get && flutter test)
+          done
+
+      - name: API key
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          if [ -z "$KEY" ]; then echo "No ASC_KEY_P8_BASE64 secret"; exit 1; fi
+          echo "$KEY" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+
+      # The one saved Apple Development certificate, as the iPhone job
+      # (2026-12-20): Xcode signs with it and makes no new one (Apple's limit).
+      - name: Saved certificates
+        env:
+          P12: ${{ secrets.IOS_DEV_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_DEV_P12_PASSWORD }}
+          DEVID: ${{ secrets.MAC_DEVID_P12_BASE64 }}
+          DEVID_PASSWORD: ${{ secrets.MAC_DEVID_P12_PASSWORD }}
+          INSTALLER: ${{ secrets.MAC_INSTALLER_P12_BASE64 }}
+          INSTALLER_PASSWORD: ${{ secrets.MAC_INSTALLER_P12_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/truly.keychain-db"
+          KCP=$(openssl rand -hex 16)
+          security create-keychain -p "$KCP" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCP" "$KC"
+          if [ -n "$P12" ]; then
+            echo "$P12" | base64 --decode > "$RUNNER_TEMP/dev.p12"
+            security import "$RUNNER_TEMP/dev.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          else
+            echo "No IOS_DEV_P12_BASE64 secret: Xcode makes its own."
+          fi
+          # The Developer ID Application certificate (2026-12-20): only the
+          # Account Holder can make one, so it is made once at
+          # developer.apple.com and sent by apple_build.ps1
+          # (tools/apple/asc_devid_cert.py); cloud signing cannot make it.
+          if [ -n "$DEVID" ]; then
+            echo "$DEVID" | base64 --decode > "$RUNNER_TEMP/devid.p12"
+            security import "$RUNNER_TEMP/devid.p12" -P "$DEVID_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          else
+            echo "No MAC_DEVID_P12_BASE64 secret: the download cannot be signed."
+          fi
+          # The Developer ID Installer certificate signs the .pkg download
+          # (2026-12-20); without it the .pkg is left out.
+          if [ -n "$INSTALLER" ]; then
+            echo "$INSTALLER" | base64 --decode > "$RUNNER_TEMP/installer.p12"
+            security import "$RUNNER_TEMP/installer.p12" -P "$INSTALLER_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          else
+            echo "No MAC_INSTALLER_P12_BASE64 secret: no .pkg download."
+          fi
+          security set-key-partition-list -S apple-tool:,apple: -k "$KCP" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/dev.p12" "$RUNNER_TEMP/devid.p12" "$RUNNER_TEMP/installer.p12"
+          security find-identity -v -p codesigning "$KC" | sed -E 's/[0-9A-F]{40}/<id>/'
+
+      # Writes Generated.xcconfig (version, build number, a kernel build's
+      # obfuscation) and the Podfile, whose platform is set to macOS 12.
+      - name: Configure
+        run: |
+          flutter build macos --config-only --release --no-tree-shake-icons $TRULY_OBFUSCATE \
+            --build-number=$BUILD_NUMBER || true
+          # zstandard_macos's pod (Camera, CocoaPods) wants zstandard_native
+          # by that name, as the iPhone's (2026-12-21).
+          bash "$GITHUB_WORKSPACE/.github/scripts/link_zstd.sh"
+          if [ -f macos/Podfile ]; then
+            sed -i '' "s/^platform :osx.*/platform :osx, '12.0'/" macos/Podfile
+            (cd macos && pod install --repo-update)
+          fi
+          flutter build macos --config-only --release --no-tree-shake-icons $TRULY_OBFUSCATE \
+            --build-number=$BUILD_NUMBER
+
+      # ------------------------------------------------- the download
+      - name: Archive (download, not sandboxed)
+        if: ${{ inputs.mac_direct }}
+        env:
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          cp macos/Runner/Release.entitlements "$RUNNER_TEMP/store.entitlements"
+          cp macos/Runner/Direct.entitlements macos/Runner/Release.entitlements
+          # webcrypto 0.6.1's BoringSSL does not link for Intel Macs
+          # (2026-12-22, Contacts: "_fiat_p256_adx_mul" undefined for
+          # x86_64), so an app with it is built for Apple Silicon only.
+          ARCH_ARGS=""
+          if grep -q '"name": "webcrypto"' .dart_tool/package_config.json 2>/dev/null; then
+            ARCH_ARGS="ARCHS=arm64 ONLY_ACTIVE_ARCH=NO"
+            echo "webcrypto: Apple Silicon only"
+          fi
+          xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner \
+            -configuration Release -destination 'generic/platform=macOS' \
+            -archivePath build/direct.xcarchive archive $ARCH_ARGS \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic ENABLE_HARDENED_RUNTIME=YES \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
+            > "$RUNNER_TEMP/direct.log" 2>&1 || true
+          tail -40 "$RUNNER_TEMP/direct.log"
+          # Its errors, wherever they are in the log (tail alone hid Flutter
+          # Assemble's own error, 2026-12-22: Contacts' Mac download).
+          grep -iE "error:|error \(|target .* failed" "$RUNNER_TEMP/direct.log" | sort -u | head -60 || true
+          if [ ! -d build/direct.xcarchive ]; then
+            echo "=== Flutter Assemble's own output"
+            # Xcode's few hundred `export` lines skipped: Flutter's own words
+            # follow them.
+            awk '/^PhaseScriptExecution .*Flutter\\ Assemble/{p=1;n=0} p && !/^    export /{print; if(++n>150){p=0}}' "$RUNNER_TEMP/direct.log"
+          fi
+          cp "$RUNNER_TEMP/store.entitlements" macos/Runner/Release.entitlements
+          test -d build/direct.xcarchive
+
+      - name: Sign, notarize and staple (download)
+        if: ${{ inputs.mac_direct }}
+        env:
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          NAME: ${{ inputs.name }}
+        run: |
+          cat > "$RUNNER_TEMP/direct.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>developer-id</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Developer ID Application</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/direct.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/direct.plist" -exportPath build/direct \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          APP=$(ls -d build/direct/*.app | head -1)
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --wait \
+            --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$KEY_ID" --issuer "$ISSUER"
+          xcrun stapler staple "$APP"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          ditto -c -k --keepParent "$APP" "$GITHUB_WORKSPACE/out/TrulySuite-$NAME-macOS.zip"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
+      # The download in three forms (the user, 2026-12-20: "make the mac
+      # download a dmg and zip and pkg - dmg should be the primary
+      # download"): the .zip above; a disk image (the app beside a link to
+      # Applications, to drag onto it), signed with the Developer ID
+      # Application certificate, notarized and stapled; and, when the
+      # Developer ID Installer certificate is there, an installer .pkg
+      # putting the app in /Applications, signed, notarized and stapled.
+      - name: Disk image and installer (download)
+        if: ${{ inputs.mac_direct }}
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          NAME: ${{ inputs.name }}
+        run: |
+          OUT="$GITHUB_WORKSPACE/out"
+          VOL=$(basename "$APP" .app)
+          STAGE="$RUNNER_TEMP/dmg"; rm -rf "$STAGE"; mkdir -p "$STAGE"
+          ditto "$APP" "$STAGE/$(basename "$APP")"
+          ln -s /Applications "$STAGE/Applications"
+          DMG="$OUT/TrulySuite-$NAME-macOS.dmg"
+          hdiutil create -volname "$VOL" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+          codesign --force --sign "Developer ID Application" --timestamp "$DMG"
+          xcrun notarytool submit "$DMG" --wait \
+            --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$KEY_ID" --issuer "$ISSUER"
+          xcrun stapler staple "$DMG"
+          if security find-identity -v | grep -q "Developer ID Installer"; then
+            PKG="$OUT/TrulySuite-$NAME-macOS.pkg"
+            productbuild --component "$APP" /Applications \
+              --sign "Developer ID Installer" --timestamp "$PKG"
+            xcrun notarytool submit "$PKG" --wait \
+              --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$KEY_ID" --issuer "$ISSUER"
+            xcrun stapler staple "$PKG"
+          else
+            echo "No Developer ID Installer certificate: no .pkg (asc_devid_cert.py --installer)."
+          fi
+          ls -l "$OUT"
+
+      # The notarized download published on trulysuite.com (2026-12-20, as
+      # every GitHub build since 2026-12-18, build rule 16): publish_build.py,
+      # platform macos; /downloads/TrulySuite-<Name>-macOS.zip serves it.
+      # The App Store .pkg never is.
+      - name: Mac download on trulysuite.com
+        if: ${{ inputs.mac_direct && inputs.short != '' }}
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          NAME: ${{ inputs.name }}
+          SHORT: ${{ inputs.short }}
+          GH_TOKEN: ${{ github.token }}
+          BUILD_UPLOAD_TOKEN: ${{ secrets.BUILD_UPLOAD_TOKEN }}
+          BUILD_UPLOAD_URL: ${{ secrets.BUILD_UPLOAD_URL }}
+          BUILD_PUBLISH: ${{ inputs.publish }}
+        run: |
+          PUB="$RUNNER_TEMP/publish-mac"; rm -rf "$PUB"; mkdir -p "$PUB"
+          # The .dmg (the main download), the .zip and, when made, the .pkg.
+          for f in dmg zip pkg; do
+            if [ -f "$GITHUB_WORKSPACE/out/TrulySuite-$NAME-macOS.$f" ]; then
+              cp "$GITHUB_WORKSPACE/out/TrulySuite-$NAME-macOS.$f" "$PUB/"
+            fi
+          done
+          python3 -I "$GITHUB_WORKSPACE/.github/scripts/publish_build.py" "$PUB" "$SHORT" macos "${{ github.run_id }}" "$BUILD_NUMBER"
+
+      # ------------------------------------------- the Mac App Store
+      - name: Archive (Mac App Store, sandboxed)
+        if: ${{ inputs.mac_store }}
+        env:
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          # Apple Silicon only with webcrypto, as the download (above).
+          ARCH_ARGS=""
+          if grep -q '"name": "webcrypto"' .dart_tool/package_config.json 2>/dev/null; then
+            ARCH_ARGS="ARCHS=arm64 ONLY_ACTIVE_ARCH=NO"
+          fi
+          xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner \
+            -configuration Release -destination 'generic/platform=macOS' \
+            -archivePath build/store.xcarchive archive $ARCH_ARGS \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
+            > "$RUNNER_TEMP/store.log" 2>&1 || true
+          tail -40 "$RUNNER_TEMP/store.log"
+          grep -iE "error:|error \(|target .* failed" "$RUNNER_TEMP/store.log" | sort -u | head -60 || true
+          if [ ! -d build/store.xcarchive ]; then
+            echo "=== Flutter Assemble's own output"
+            awk '/^PhaseScriptExecution .*Flutter\\ Assemble/{p=1;n=0} p && !/^    export /{print; if(++n>150){p=0}}' "$RUNNER_TEMP/store.log"
+          fi
+          test -d build/store.xcarchive
+
+      - name: Export (Mac App Store)
+        if: ${{ inputs.mac_store }}
+        continue-on-error: true
+        env:
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD: ${{ inputs.mac_upload }}
+          NAME: ${{ inputs.name }}
+        run: |
+          DEST=export; [ "$UPLOAD" = "true" ] && DEST=upload
+          cat > "$RUNNER_TEMP/macstore.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$DEST</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/store.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/macstore.plist" -exportPath build/macstore \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp build/macstore/*.pkg "$GITHUB_WORKSPACE/out/TrulySuite-$NAME-macOS-AppStore.pkg" 2>/dev/null || true
+          [ "$UPLOAD" = "true" ] && echo "Uploaded build $BUILD_NUMBER (Mac) to App Store Connect." || true
+
+      - name: Forget the key
+        if: ${{ always() }}
+        run: |
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/dev.p12"
+          security delete-keychain "$RUNNER_TEMP/truly.keychain-db" 2>/dev/null || true
+
+      # As the iPhone job: the obfuscation mapping, then every upload sealed
+      # (seal.sh; a private repo has no key and leaves them as they are).
+      - name: Seal the uploads
+        if: ${{ always() }}
+        env:
+          TRULY_KERNEL_KEY: ${{ secrets.TRULY_KERNEL_KEY }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          if [ -d "$RUNNER_TEMP/debug-info" ] && [ -n "$(ls -A "$RUNNER_TEMP/debug-info" 2>/dev/null)" ]; then
+            cp -R "$RUNNER_TEMP/debug-info" "$GITHUB_WORKSPACE/out/debug-info"
+          fi
+          if [ -f "$GITHUB_WORKSPACE/.github/scripts/seal.sh" ]; then
+            bash "$GITHUB_WORKSPACE/.github/scripts/seal.sh" "$GITHUB_WORKSPACE/out"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: apple-mac
+          path: out/*
+          if-no-files-found: warn
+          retention-days: 1
+
+  iphone:
+    if: ${{ inputs.iphone }}
+    runs-on: macos-latest
+    # The build plus up to an hour publishing the .ipa on trulysuite.com.
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: ${{ inputs.folder }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build number
+        env:
+          BASE: ${{ inputs.build_base }}
+        run: echo "BUILD_NUMBER=$((BASE + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: Newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      # A kernel repo: the encrypted kernel opened and Flutter patched to use
+      # it, and TRULY_OBFUSCATE set (tools\apple\use_kernel.sh, the same
+      # script as Truly One's); a source build skips it.
+      - name: Prebuilt kernel
+        env:
+          TRULY_KERNEL_KEY: ${{ secrets.TRULY_KERNEL_KEY }}
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/.github/scripts/use_kernel.sh" ]; then
+            bash "$GITHUB_WORKSPACE/.github/scripts/use_kernel.sh"
+          else
+            echo "Source build"
+          fi
+
+      - name: Packages
+        env:
+          SPM: ${{ inputs.spm }}
+        run: |
+          if [ "$SPM" = "off" ]; then
+            flutter config --no-enable-swift-package-manager
+          else
+            flutter config --enable-swift-package-manager
+          fi
+          flutter pub get
+
+      - name: API key
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          if [ -z "$KEY" ]; then echo "No ASC_KEY_P8_BASE64 secret"; exit 1; fi
+          echo "$KEY" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+
+      # The one saved Apple Development certificate (2026-12-14, the same as
+      # Truly One's ios.yml; sent by apple_build.ps1): with it in the
+      # keychain Xcode signs the archive and makes no new certificate (every
+      # fresh runner used to make one, until Apple refused at its limit).
+      - name: Saved development certificate
+        env:
+          P12: ${{ secrets.IOS_DEV_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_DEV_P12_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then echo "No IOS_DEV_P12_BASE64 secret"; exit 1; fi
+          KC="$RUNNER_TEMP/truly.keychain-db"
+          KCP=$(openssl rand -hex 16)
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/dev.p12"
+          security create-keychain -p "$KCP" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCP" "$KC"
+          security import "$RUNNER_TEMP/dev.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KCP" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/dev.p12"
+          security find-identity -v -p codesigning "$KC"
+
+      # An app's own iOS extensions (Spam Shield's Call Directory, Screen
+      # Capture's Broadcast Upload, 2026-12-14): their sources live in
+      # ios/extensions/, and ios/extensions/add_targets.rb adds their Xcode
+      # targets with the xcodeproj gem (CocoaPods' own), in this checkout
+      # only, so no hand-edited project.pbxproj is kept on Windows.
+      - name: Extensions
+        run: |
+          if [ -f ios/extensions/add_targets.rb ]; then
+            gem list -i xcodeproj > /dev/null || gem install xcodeproj --no-document
+            ruby ios/extensions/add_targets.rb
+          else
+            echo "No extensions."
+          fi
+
+      # IOS_MIN (16.0 at least: Google's ML Kit, the Camera's face
+      # detection, 2026-12-14; the project's own when higher, from
+      # apple_build.ps1) on every target and the Podfile, as codemagic.yaml
+      # does (2026-12-18: what Codemagic learned brought here):
+      # --no-tree-shake-icons (the whole icon font, as Android ships it), a
+      # platform line added when Flutter's Podfile has none, and the shared
+      # zstandard link.
+      - name: Configure (Podfile at IOS_MIN)
+        env:
+          IOS_MIN: ${{ inputs.ios_min }}
+        run: |
+          sed -i '' -E "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = $IOS_MIN;/" \
+            ios/Runner.xcodeproj/project.pbxproj
+          echo "IOS_MIN=$IOS_MIN" >> "$GITHUB_ENV"
+          flutter build ios --config-only --release --no-codesign --no-tree-shake-icons $TRULY_OBFUSCATE \
+            --build-number=$BUILD_NUMBER || true
+          # zstandard_ios's pod (Camera) wants zstandard_native by that name.
+          bash "$GITHUB_WORKSPACE/.github/scripts/link_zstd.sh"
+          if [ -f ios/Podfile ]; then
+            sed -i '' -E "s/^#? *platform :ios.*/platform :ios, '$IOS_MIN'/" ios/Podfile
+            if ! grep -q "^platform :ios" ios/Podfile; then
+              { echo "platform :ios, '$IOS_MIN'"; cat ios/Podfile; } > "$RUNNER_TEMP/Podfile.tmp"
+              mv "$RUNNER_TEMP/Podfile.tmp" ios/Podfile
+            fi
+            (cd ios && pod install --repo-update)
+          fi
+          flutter build ios --config-only --release --no-codesign --no-tree-shake-icons $TRULY_OBFUSCATE \
+            --build-number=$BUILD_NUMBER
+
+      # Signed with the saved certificate above (2026-12-14), so each
+      # target keeps its entitlements (an extension's App Group); for a
+      # day it was archived unsigned instead, which lost them. Xcode makes
+      # the profiles (and registers an extension's App ID) through the key.
+      - name: Archive
+        env:
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath build/Runner.xcarchive archive \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic IPHONEOS_DEPLOYMENT_TARGET=$IOS_MIN \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
+            > "$RUNNER_TEMP/archive.log" 2>&1 || true
+          tail -40 "$RUNNER_TEMP/archive.log"
+          # A first build of an app: its errors, wherever they are in the log.
+          grep -E "error:" "$RUNNER_TEMP/archive.log" | sort -u | head -60 || true
+          test -d build/Runner.xcarchive
+
+      - name: Export (App Store; uploaded when asked)
+        continue-on-error: true
+        env:
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD: ${{ inputs.upload }}
+          NAME: ${{ inputs.name }}
+        run: |
+          DEST=export; [ "$UPLOAD" = "true" ] && DEST=upload
+          cat > "$RUNNER_TEMP/appstore.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$DEST</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/Runner.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/appstore.plist" -exportPath build/appstore \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp build/appstore/*.ipa "$GITHUB_WORKSPACE/out/TrulySuite-$NAME-iOS.ipa" 2>/dev/null || true
+          [ "$UPLOAD" = "true" ] && echo "Uploaded build $BUILD_NUMBER (iPhone) to App Store Connect." || true
+
+      # The ad hoc .ipa (the registered iPhones; as Truly One's ios.yml) and
+      # its install manifest, published on trulysuite.com (publish_build.py;
+      # /downloads/ serves them). Not in out/: the App Store .ipa there has
+      # the same name and is the artifact.
+      - name: Ad hoc .ipa on trulysuite.com
+        if: ${{ inputs.short != '' }}
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          NAME: ${{ inputs.name }}
+          SHORT: ${{ inputs.short }}
+          GH_TOKEN: ${{ github.token }}
+          BUILD_UPLOAD_TOKEN: ${{ secrets.BUILD_UPLOAD_TOKEN }}
+          BUILD_UPLOAD_URL: ${{ secrets.BUILD_UPLOAD_URL }}
+          BUILD_PUBLISH: ${{ inputs.publish }}
+        run: |
+          cat > "$RUNNER_TEMP/adhoc.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>release-testing</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>compileBitcode</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/Runner.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/adhoc.plist" -exportPath build/adhoc \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          OUT="TrulySuite-$NAME-iOS"
+          PUB="$RUNNER_TEMP/publish"; rm -rf "$PUB"; mkdir -p "$PUB"
+          cp build/adhoc/*.ipa "$PUB/$OUT.ipa"
+          SITE="${BUILD_UPLOAD_URL:-https://trulysuite.com}"; SITE="${SITE%/}"
+          python3 -I "$GITHUB_WORKSPACE/.github/scripts/ipa_manifest.py" "$PUB/$OUT.ipa" "$PUB/$OUT.plist" "$SITE/downloads/$OUT.ipa"
+          python3 -I "$GITHUB_WORKSPACE/.github/scripts/publish_build.py" "$PUB" "$SHORT" ios "${{ github.run_id }}" "$BUILD_NUMBER"
+
+      # Each of the app's extensions really in the archive (codemagic.yaml's
+      # check, 2026-12-16): a target that built but was not embedded fails here.
+      - name: Extensions in the app
+        if: ${{ inputs.extensions != '' }}
+        env:
+          EXTENSIONS: ${{ inputs.extensions }}
+        run: |
+          for e in $EXTENSIONS; do
+            ls "build/Runner.xcarchive/Products/Applications/Runner.app/PlugIns/$e.appex" > /dev/null \
+              || { echo "The $e extension is not in the app"; exit 1; }
+            echo "$e: in the app"
+          done
+
+      - name: Forget the key
+        if: ${{ always() }}
+        run: |
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/dev.p12"
+          security delete-keychain "$RUNNER_TEMP/truly.keychain-db" 2>/dev/null || true
+
+      # A kernel build's obfuscation mapping (outside the app), then every
+      # upload encrypted (tools\apple\seal.sh; nothing done in a private
+      # repo, which has no key): a public repo's artifacts can be downloaded
+      # by anyone signed in to GitHub. apple_build.ps1 downloads and opens
+      # them at once, so they are kept a day.
+      - name: Seal the uploads
+        if: ${{ always() }}
+        env:
+          TRULY_KERNEL_KEY: ${{ secrets.TRULY_KERNEL_KEY }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          if [ -d "$RUNNER_TEMP/debug-info" ] && [ -n "$(ls -A "$RUNNER_TEMP/debug-info" 2>/dev/null)" ]; then
+            cp -R "$RUNNER_TEMP/debug-info" "$GITHUB_WORKSPACE/out/debug-info"
+          fi
+          if [ -f "$GITHUB_WORKSPACE/.github/scripts/seal.sh" ]; then
+            bash "$GITHUB_WORKSPACE/.github/scripts/seal.sh" "$GITHUB_WORKSPACE/out"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: apple-iphone
+          path: out/*
+          if-no-files-found: warn
+          retention-days: 1

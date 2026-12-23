@@ -1,0 +1,23 @@
+name: truly_email_account
+description: "Truly Suite Email's settings kept in the Truly Suite account: sign in or use on this phone only, saved in the mode the user chooses (sealed for their devices, kept by the server, or without passwords)."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  truly_email:
+    path: ../truly_email
+  # The sign-in, the API client and the device keys (sealed mode).
+  truly_account:
+    path: ../truly_account
+  truly_ui:
+    path: ../truly_ui
+  shared_preferences: ^2.5.5
+
+dev_dependencies:
+  flutter_lints: ^4.0.0

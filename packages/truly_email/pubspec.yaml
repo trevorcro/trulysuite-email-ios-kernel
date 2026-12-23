@@ -1,0 +1,38 @@
+name: truly_email
+description: "Truly Email: mail accounts (IMAP and SMTP), the inbox, reading and writing mail, and Gmail's mail from contacts (gmail.readonly). One library for All In One's Email place and the standalone apps."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  truly_ui:
+    path: ../truly_ui
+  # "Remind me" on a mail, and mailto links read back as written.
+  truly_reminders:
+    path: ../truly_reminders
+
+  enough_mail: ^2.1.7
+  file_selector: ^1.1.0
+  flutter_secure_storage: ^10.3.4
+  flutter_widget_from_html_core: ^0.17.4
+  font_awesome_flutter: ^11.0.0
+  # Gmail: gmail.readonly only.
+  google_sign_in: ^7.2.0
+  http: ^1.6.0
+  image_picker: ^1.2.3
+  # An attachment opened in another app, through our own FileProvider:
+  # open_filex declared READ_MEDIA_* (the user asked, 2026-10-26).
+  truly_open_file:
+    path: ../truly_open_file
+  path_provider: ^2.1.6
+  share_plus: 13.3.1
+  shared_preferences: ^2.5.5
+  url_launcher: ^6.3.2
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
