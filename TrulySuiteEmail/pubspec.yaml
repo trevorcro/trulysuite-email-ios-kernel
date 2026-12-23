@@ -34,6 +34,9 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  # tool/store_screens_test.dart's helpers (Google Play's screenshots).
+  truly_store_screens:
+    path: ../packages/truly_store_screens
   # The launcher icons (branding/truly-suite-icons/make_icons.js draws them).
   flutter_launcher_icons: ^0.14.4
 
