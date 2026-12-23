@@ -21,8 +21,11 @@ dependencies:
   flutter_secure_storage: ^10.3.4
   flutter_widget_from_html_core: ^0.17.4
   font_awesome_flutter: ^11.0.0
-  # Gmail: gmail.readonly only.
+  # Gmail: Sign in with Google (google_mail_sign_in.dart), and gmail.dart's
+  # gmail.readonly. The platform interface for a token by address: the
+  # plugin's own face knows only the account signed in last.
   google_sign_in: ^7.2.0
+  google_sign_in_platform_interface: ^3.1.0
   http: ^1.6.0
   image_picker: ^1.2.3
   # An attachment opened in another app, through our own FileProvider:
