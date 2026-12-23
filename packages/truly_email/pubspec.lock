@@ -425,7 +425,7 @@ packages:
     source: hosted
     version: "6.3.8"
   google_sign_in_platform_interface:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: google_sign_in_platform_interface
       sha256: "7f59208c42b415a3cca203571128d6f84f885fead2d5b53eb65a9e27f2965bb5"
@@ -894,6 +894,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../truly_ui"
+      relative: true
+    source: path
+    version: "0.1.0"
+  truly_web_auth:
+    dependency: "direct main"
+    description:
+      path: "../truly_web_auth"
       relative: true
     source: path
     version: "0.1.0"

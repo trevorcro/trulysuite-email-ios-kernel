@@ -1,0 +1,27 @@
+name: truly_web_auth
+description: "A web sign-in (OAuth) in the system's own sheet, and its PKCE and state: iPhone's ASWebAuthenticationSession. One library for every app that signs in to a service through its web page (Mail's Sign in with Google first, 2026-12-23)."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # SHA-256 for the PKCE challenge.
+  crypto: ^3.0.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  # iPhone (ios/, TrulyWebAuthPlugin.swift): ASWebAuthenticationSession.
+  # Android, computers and the web have none yet (TrulyWebAuth.available).
+  plugin:
+    platforms:
+      ios:
+        pluginClass: TrulyWebAuthPlugin

@@ -26,6 +26,10 @@ dependencies:
   # plugin's own face knows only the account signed in last.
   google_sign_in: ^7.2.0
   google_sign_in_platform_interface: ^3.1.0
+  # Sign in with Google for Gmail on the iPhone (google_mail_web.dart): the
+  # sign-in sheet, PKCE and state.
+  truly_web_auth:
+    path: ../truly_web_auth
   http: ^1.6.0
   image_picker: ^1.2.3
   # An attachment opened in another app, through our own FileProvider:
