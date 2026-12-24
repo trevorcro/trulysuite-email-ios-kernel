@@ -35,6 +35,11 @@
 		<string>fbauth2</string>
 		<string>fb-messenger-share-api</string>
 	</array>
+	<!-- Attaching pictures to an email (image_picker). Without it App Store
+	     Connect refuses the build after the upload (90683, build 3012,
+	     2026-12-23). -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Pick pictures and videos from your library to attach to an email.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
