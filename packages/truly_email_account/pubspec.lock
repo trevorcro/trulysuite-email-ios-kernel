@@ -964,7 +964,7 @@ packages:
     source: path
     version: "0.1.0"
   truly_e2e:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../truly_e2e"
       relative: true
@@ -974,6 +974,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../truly_email"
+      relative: true
+    source: path
+    version: "0.1.0"
+  truly_folder_access:
+    dependency: transitive
+    description:
+      path: "../truly_folder_access"
       relative: true
     source: path
     version: "0.1.0"
@@ -991,6 +998,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  truly_save:
+    dependency: transitive
+    description:
+      path: "../truly_save"
+      relative: true
+    source: path
+    version: "0.1.0"
   truly_sms_request:
     dependency: transitive
     description:
@@ -1002,6 +1016,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../truly_ui"
+      relative: true
+    source: path
+    version: "0.1.0"
+  truly_web_auth:
+    dependency: transitive
+    description:
+      path: "../truly_web_auth"
       relative: true
     source: path
     version: "0.1.0"

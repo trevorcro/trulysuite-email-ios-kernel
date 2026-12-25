@@ -542,7 +542,7 @@ packages:
     source: hosted
     version: "2.0.2"
   html:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: html
       sha256: "43b67b8f43321ab066817dfac5619596c98bb1b61624e77203bb4351785f9699"
@@ -781,6 +781,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.0"
+  package_info_plus:
+    dependency: transitive
+    description:
+      name: package_info_plus
+      sha256: "73ef2cd5c11a7548f9b7f6fc2a4f6113de2e64aa2a70de63feede95548822908"
+      url: "https://pub.dev"
+    source: hosted
+    version: "10.2.2"
+  package_info_plus_platform_interface:
+    dependency: transitive
+    description:
+      name: package_info_plus_platform_interface
+      sha256: db762cb2f4f25ee60fb6359773861b0f199e00b90d237bd85a76a1e806b46ef4
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.1.0"
   path:
     dependency: transitive
     description:
@@ -918,7 +934,7 @@ packages:
     source: hosted
     version: "7.2.0"
   shared_preferences:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: shared_preferences
       sha256: "1e85e0dccf5b4a016077fea7dfbb4a7cb39c759ac1596fcf60c06deadb7da91f"
@@ -1100,6 +1116,20 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  truly_folder_access:
+    dependency: transitive
+    description:
+      path: "../packages/truly_folder_access"
+      relative: true
+    source: path
+    version: "0.1.0"
+  truly_ics:
+    dependency: "direct dev"
+    description:
+      path: "../packages/truly_ics"
+      relative: true
+    source: path
+    version: "0.1.0"
   truly_open_file:
     dependency: transitive
     description:
@@ -1108,9 +1138,16 @@ packages:
     source: path
     version: "0.1.0"
   truly_reminders:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       path: "../packages/truly_reminders"
+      relative: true
+    source: path
+    version: "0.1.0"
+  truly_save:
+    dependency: transitive
+    description:
+      path: "../packages/truly_save"
       relative: true
     source: path
     version: "0.1.0"

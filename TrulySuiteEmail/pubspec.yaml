@@ -34,6 +34,14 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  # test/email_dates_test.dart: what truly_email uses for the dates it finds.
+  shared_preferences: ^2.5.5
+  # test/email_styles_test.dart reads the page it gets back.
+  html: ^0.15.6
+  truly_ics:
+    path: ../packages/truly_ics
+  truly_reminders:
+    path: ../packages/truly_reminders
   # tool/store_screens_test.dart's helpers (Google Play's screenshots).
   truly_store_screens:
     path: ../packages/truly_store_screens

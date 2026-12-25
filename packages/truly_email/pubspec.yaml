@@ -16,6 +16,20 @@ dependencies:
   truly_reminders:
     path: ../truly_reminders
 
+  # "Download as .eml": where it goes, and the words that say so.
+  truly_save:
+    path: ../truly_save
+
+  # The dates in an email (services/email_dates.dart, 2026-12-25): its
+  # .ics files read, and what was found put into the phone's calendar.
+  truly_ics:
+    path: ../truly_ics
+  # Its words and its hidden "FlightReservation" data read (the version
+  # flutter_widget_from_html_core already brings).
+  html: ^0.15.6
+
+  # More than five emails downloaded as separate files go into one .zip.
+  archive: ^4.0.0
   enough_mail: ^2.1.7
   file_selector: ^1.1.0
   flutter_secure_storage: ^10.3.4
