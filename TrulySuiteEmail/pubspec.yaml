@@ -25,6 +25,10 @@ dependencies:
     path: ../packages/truly_account
   truly_email_account:
     path: ../packages/truly_email_account
+  # Old emails moved from one Google account to another (2026-12-28).
+  # lib/main.dart only, never in the Google Play bundle (lib/main_play.dart).
+  truly_mail_move:
+    path: ../packages/truly_mail_move
   # Continue with Facebook (2026-12-23): the manifest and Info.plist carry
   # the Facebook app id the SDK needs.
   truly_facebook_login:
