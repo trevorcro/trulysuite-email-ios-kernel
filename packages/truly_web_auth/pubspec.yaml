@@ -12,6 +12,12 @@ dependencies:
     sdk: flutter
   # SHA-256 for the PKCE challenge.
   crypto: ^3.0.7
+  # Google's token service (google_oauth.dart), and on a computer the page
+  # opened in the browser, with the banner that says so (2026-12-29).
+  http: ^1.6.0
+  url_launcher: ^6.3.2
+  truly_ui:
+    path: ../truly_ui
 
 dev_dependencies:
   flutter_test:
@@ -20,7 +26,8 @@ dev_dependencies:
 
 flutter:
   # iPhone (ios/, TrulyWebAuthPlugin.swift): ASWebAuthenticationSession.
-  # Android, computers and the web have none yet (TrulyWebAuth.available).
+  # Computers use their browser (loopback_auth.dart, no plugin); Android and
+  # the web have none yet.
   plugin:
     platforms:
       ios:
