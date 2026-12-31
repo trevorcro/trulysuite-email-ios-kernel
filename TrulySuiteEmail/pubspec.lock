@@ -1192,7 +1192,7 @@ packages:
     source: path
     version: "0.1.0"
   truly_permissions:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../packages/truly_permissions"
       relative: true
