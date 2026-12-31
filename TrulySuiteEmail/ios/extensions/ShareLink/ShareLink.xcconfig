@@ -1,0 +1,4 @@
+// The Share Extension's base settings (2026-12-29). Only Flutter's
+// Generated.xcconfig, for FLUTTER_BUILD_NAME and FLUTTER_BUILD_NUMBER (the
+// extension's versions must be the app's), as Screen Capture's extension.
+#include? "../../Flutter/Generated.xcconfig"

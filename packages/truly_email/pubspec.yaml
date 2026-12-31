@@ -54,6 +54,9 @@ dependencies:
   share_plus: 13.3.1
   shared_preferences: ^2.5.5
   url_launcher: ^6.3.2
+  # Mail in a browser: the mail server through serverws's /ws/mail
+  # (browser_mail.dart, 2026-12-31).
+  web_socket_channel: ^3.0.3
 
 dev_dependencies:
   flutter_lints: ^4.0.0
