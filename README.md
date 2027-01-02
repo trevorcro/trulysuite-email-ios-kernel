@@ -1,6 +1,6 @@
-# Mail by Truly — iOS build repository
+# Mail by Truly — iOS and macOS build repository
 
-This repository exists solely to build the Mail by Truly iOS application on a
+This repository exists solely to build the Mail by Truly iOS and macOS application on a
 hosted build service. It is not an open-source project.
 
 All rights reserved. See [LICENSE.txt](LICENSE.txt). No right to use,
